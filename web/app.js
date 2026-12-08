@@ -66,6 +66,7 @@ function showView(view) {
   const filterable = view === "library" || view === "dashboard";
   $("#facets").classList.toggle("hidden", !filterable);
   $("#tag-filter-panel").classList.toggle("hidden", !filterable);
+  $("#btn-export").classList.toggle("hidden", view !== "library");
   if (view === "library") loadLibrary();
   if (view === "dashboard") loadDashboard();
 }
@@ -346,6 +347,34 @@ async function openAsset(uuid) {
 // ---------- upload ----------
 const uploadModal = $("#upload-modal");
 $("#btn-upload").addEventListener("click", () => { uploadModal.classList.remove("hidden"); document.body.classList.add("modal-open"); });
+$("#btn-export").addEventListener("click", async () => {
+  const button = $("#btn-export");
+  button.disabled = true;
+  button.textContent = "Exporting…";
+  try {
+    const params = buildFilterParams();
+    params.set("sort", state.sort);
+    params.set("mode", state.mode);
+    const response = await api("/api/assets/export.csv?" + params.toString());
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const filename = response.headers.get("content-disposition")?.match(/filename="?([^";]+)"?/)?.[1];
+    link.href = url;
+    link.download = filename || "keepstack-assets.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("CSV export downloaded.");
+  } catch (err) {
+    console.error("CSV export failed:", err);
+    toast("CSV export failed. Please try again.", "err");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Export CSV";
+  }
+});
 $("#upload-cancel").addEventListener("click", () => { uploadModal.classList.add("hidden"); document.body.classList.remove("modal-open"); loadLibrary(); });
 $(".modal-backdrop").addEventListener("click", () => { uploadModal.classList.add("hidden"); document.body.classList.remove("modal-open"); });
 const dz = $("#dropzone"), fileInput = $("#file-input");

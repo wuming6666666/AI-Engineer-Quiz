@@ -9,13 +9,14 @@ from __future__ import annotations
 import io
 import ipaddress
 import json
+import csv
 from pathlib import Path
 from typing import Optional
 
 from fastapi import (Body, Depends, FastAPI, File, Form, HTTPException, Query,
                      Request, UploadFile)
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
-                               PlainTextResponse, Response)
+                               PlainTextResponse, Response, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, ingest, search, standards, storage, thumbnails
@@ -194,6 +195,80 @@ def list_assets(
                          collection_id=collection_id, unassigned=unassigned,
                          status=status, sort=sort,
                          mode=mode, limit=limit, offset=offset)
+
+
+@app.get("/api/assets/export.csv")
+def export_assets_csv(
+    q: str = "",
+    media_type: Optional[str] = None,
+    tag: Optional[str] = None,
+    include_tags: list[str] = Query(default=[]),
+    exclude_tags: list[str] = Query(default=[]),
+    collection_id: Optional[int] = None,
+    unassigned: bool = False,
+    status: str = "active",
+    sort: str = "newest",
+    mode: str = "keyword",
+    user: dict = Depends(require_user),
+):
+    """Stream every matching asset as an authenticated CSV download."""
+    columns = ("uuid", "title", "description", "filename", "media_type", "tags", "created_at")
+
+    def csv_line(values, *, bom: bool = False) -> bytes:
+        buffer = io.StringIO(newline="")
+        csv.writer(buffer, lineterminator="\r\n").writerow(values)
+        return (("\ufeff" if bom else "") + buffer.getvalue()).encode("utf-8")
+
+    def rows():
+        yield csv_line(columns, bom=True)
+        offset = 0
+        while True:
+            page = search.search(
+                q=q, media_type=media_type, tag=tag,
+                include_tags=include_tags, exclude_tags=exclude_tags,
+                collection_id=collection_id, unassigned=unassigned,
+                status=status, sort=sort, mode=mode, limit=200, offset=offset,
+            )
+            items = page["items"]
+            if not items:
+                break
+
+            ids = [item["id"] for item in items]
+            placeholders = ",".join("?" for _ in ids)
+            conn = get_conn()
+            asset_rows = conn.execute(
+                f"SELECT id, uuid, title, description, filename, media_type, created_at "
+                f"FROM assets WHERE id IN ({placeholders})", ids,
+            ).fetchall()
+            assets_by_id = {row["id"]: row for row in asset_rows}
+            tag_rows = conn.execute(
+                f"SELECT at.asset_id, t.name FROM asset_tags at "
+                f"JOIN tags t ON t.id = at.tag_id WHERE at.asset_id IN ({placeholders}) "
+                "ORDER BY at.asset_id, t.name COLLATE NOCASE", ids,
+            ).fetchall()
+            tags_by_id: dict[int, list[str]] = {}
+            for row in tag_rows:
+                tags_by_id.setdefault(row["asset_id"], []).append(row["name"])
+
+            for item in items:
+                asset = assets_by_id[item["id"]]
+                values = [
+                    asset["uuid"], asset["title"], asset["description"],
+                    asset["filename"], asset["media_type"],
+                    json.dumps(tags_by_id.get(item["id"], []), ensure_ascii=False, separators=(",", ":")),
+                    asset["created_at"],
+                ]
+                yield csv_line(values)
+
+            offset += len(items)
+            if offset >= page["total"]:
+                break
+
+    filename = f"keepstack-assets-{now_iso()[:10]}.csv"
+    return StreamingResponse(
+        rows(), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 def _get_asset_or_404(uuid: str) -> dict:
