@@ -17,10 +17,10 @@ from . import ai
 from .db import get_conn
 
 SORTS = {
-    "newest": "a.created_at DESC",
-    "oldest": "a.created_at ASC",
-    "name": "a.title ASC",
-    "largest": "a.size DESC",
+    "newest": "a.created_at DESC, a.id DESC",
+    "oldest": "a.created_at ASC, a.id ASC",
+    "name": "a.title ASC, a.id ASC",
+    "largest": "a.size DESC, a.id DESC",
 }
 
 
@@ -30,11 +30,22 @@ def _fts_query(q: str) -> str:
     return " ".join(f'"{t}"*' for t in terms)
 
 
+def _normalise_tags(values) -> list[str]:
+    """Return unique, trimmed, lowercase tag names in their original order."""
+    if not values:
+        return []
+    if isinstance(values, str):
+        values = [values]
+    return list(dict.fromkeys(value.strip().lower() for value in values if value and value.strip()))
+
+
 def search(
     *,
     q: str = "",
     media_type: Optional[str] = None,
     tag: Optional[str] = None,
+    include_tags: Optional[list[str]] = None,
+    exclude_tags: Optional[list[str]] = None,
     collection_id: Optional[int] = None,
     status: str = "active",
     sort: str = "newest",
@@ -43,9 +54,13 @@ def search(
     offset: int = 0,
 ) -> dict:
     conn = get_conn()
+    # ``tag`` remains supported for existing callers; it is treated as one
+    # additional required tag alongside the new multi-tag filter.
+    included = _normalise_tags([*(include_tags or []), *([tag] if tag else [])])
+    excluded = _normalise_tags(exclude_tags)
 
     # Semantic mode ranks the candidate pool by embedding similarity.
-    if mode == "semantic" and q.strip():
+    if mode == "semantic" and q.strip() and not included and not excluded and not collection_id:
         return _semantic_search(q, media_type, status, limit, offset)
 
     where = ["a.status = ?"]
@@ -59,16 +74,29 @@ def search(
     if media_type:
         where.append("a.media_type = ?")
         params.append(media_type)
-    if tag:
-        join += (" JOIN asset_tags at ON at.asset_id = a.id"
-                 " JOIN tags t ON t.id = at.tag_id AND t.name = ?")
-        params.append(tag.lower())
+    if included:
+        placeholders = ",".join("?" for _ in included)
+        where.append(
+            "(SELECT COUNT(DISTINCT LOWER(TRIM(ti.name))) FROM asset_tags ati "
+            "JOIN tags ti ON ti.id = ati.tag_id "
+            f"WHERE ati.asset_id = a.id AND LOWER(TRIM(ti.name)) COLLATE NOCASE IN ({placeholders})) = ?"
+        )
+        params.extend(included)
+        params.append(len(included))
+    if excluded:
+        placeholders = ",".join("?" for _ in excluded)
+        where.append(
+            "NOT EXISTS (SELECT 1 FROM asset_tags ate "
+            "JOIN tags te ON te.id = ate.tag_id "
+            f"WHERE ate.asset_id = a.id AND LOWER(TRIM(te.name)) COLLATE NOCASE IN ({placeholders}))"
+        )
+        params.extend(excluded)
     if collection_id:
         join += " JOIN collection_assets ca ON ca.asset_id = a.id AND ca.collection_id = ?"
         params.append(collection_id)
 
     where_sql = " AND ".join(where)
-    order = "bm25(asset_fts)" if q.strip() else SORTS.get(sort, SORTS["newest"])
+    order = SORTS.get(sort, SORTS["newest"])
 
     total = conn.execute(
         f"SELECT COUNT(*) AS c FROM assets a{join} WHERE {where_sql}", params
@@ -85,6 +113,64 @@ def search(
         "items": [_card(dict(r)) for r in rows],
         "facets": _facets(status),
         "mode": mode,
+    }
+
+
+def filtered_stats(
+    *,
+    q: str = "",
+    media_type: Optional[str] = None,
+    include_tags: Optional[list[str]] = None,
+    exclude_tags: Optional[list[str]] = None,
+    collection_id: Optional[int] = None,
+) -> dict:
+    """Aggregate active assets using the same filters as the library view."""
+    conn = get_conn()
+    included = _normalise_tags(include_tags)
+    excluded = _normalise_tags(exclude_tags)
+    where = ["a.status = ?"]
+    params: list = ["active"]
+    join = ""
+
+    if q.strip():
+        join += " JOIN asset_fts f ON f.rowid = a.id"
+        where.append("asset_fts MATCH ?")
+        params.append(_fts_query(q))
+    if media_type:
+        where.append("a.media_type = ?")
+        params.append(media_type)
+    if included:
+        placeholders = ",".join("?" for _ in included)
+        where.append(
+            "(SELECT COUNT(DISTINCT LOWER(TRIM(ti.name))) FROM asset_tags ati "
+            "JOIN tags ti ON ti.id = ati.tag_id "
+            f"WHERE ati.asset_id = a.id AND LOWER(TRIM(ti.name)) COLLATE NOCASE IN ({placeholders})) = ?"
+        )
+        params.extend(included)
+        params.append(len(included))
+    if excluded:
+        placeholders = ",".join("?" for _ in excluded)
+        where.append(
+            "NOT EXISTS (SELECT 1 FROM asset_tags ate "
+            "JOIN tags te ON te.id = ate.tag_id "
+            f"WHERE ate.asset_id = a.id AND LOWER(TRIM(te.name)) COLLATE NOCASE IN ({placeholders}))"
+        )
+        params.extend(excluded)
+    if collection_id:
+        join += " JOIN collection_assets ca ON ca.asset_id = a.id AND ca.collection_id = ?"
+        params.append(collection_id)
+
+    where_sql = " AND ".join(where)
+    rows = conn.execute(
+        f"SELECT a.media_type, COUNT(*) AS c, COALESCE(SUM(a.size), 0) AS bytes "
+        f"FROM assets a{join} WHERE {where_sql} GROUP BY a.media_type",
+        params,
+    ).fetchall()
+    by_type = {r["media_type"]: r["c"] for r in rows}
+    return {
+        "total_assets": sum(r["c"] for r in rows),
+        "total_bytes": sum(r["bytes"] for r in rows),
+        "by_type": by_type,
     }
 
 

@@ -31,14 +31,11 @@
       </div>
       <div class="search-box">
         <input id="search" placeholder="Search assets, tags, metadata...">
-        <select id="search-mode" title="Search mode">
-          <option value="keyword">Keyword</option>
-          <option value="semantic">Semantic</option>
-        </select>
       </div>
       <div class="topbar-right">
         <button id="btn-upload" class="btn btn-primary">Upload</button>
         <div class="user-menu">
+          <button id="btn-admin" class="btn btn-ghost admin-only hidden" type="button">Admin</button>
           <span id="user-label" class="muted"></span>
           <button id="btn-logout" class="btn btn-ghost">Sign out</button>
         </div>
@@ -49,25 +46,44 @@
       <aside class="sidebar">
         <nav class="nav">
           <button class="nav-item active" data-view="library">Library</button>
-          <button class="nav-item" data-view="collections">Collections</button>
           <button class="nav-item admin-only" data-view="dashboard">Dashboard</button>
-          <button class="nav-item admin-only" data-view="users">Users</button>
-          <button class="nav-item admin-only" data-view="audit">Audit log</button>
         </nav>
 
         <div id="facets" class="facets">
           <div class="facet-group">
-            <h4>Media type</h4>
-            <ul id="facet-media"></ul>
+            <div class="facet-heading"><h4>Collections</h4><button id="btn-new-collection" class="facet-action" type="button">+ New</button></div>
+            <ul id="facet-collections"></ul>
           </div>
           <div class="facet-group">
-            <h4>Top tags</h4>
-            <ul id="facet-tags"></ul>
+            <h4>Media type</h4>
+            <ul id="facet-media"></ul>
           </div>
         </div>
       </aside>
 
       <main class="content">
+        <div class="search-tools">
+          <section id="tag-filter-panel" class="tag-filter-panel" aria-label="Tag filters">
+            <div>
+              <strong>Tag filters</strong>
+              <p class="muted">Separate multiple tags with commas. All included tags must match; any excluded tag removes the asset.</p>
+            </div>
+            <div class="tag-filter-fields">
+              <label class="tag-filter-field">Include all tags
+                <input id="include-tags-input" placeholder="e.g. approved, campaign" autocomplete="off">
+              </label>
+              <label class="tag-filter-field">Exclude any tags
+                <input id="exclude-tags-input" placeholder="e.g. internal" autocomplete="off">
+              </label>
+              <button id="apply-tag-filters" class="btn btn-primary" type="button">Apply tags</button>
+            </div>
+            <div id="tag-filter-chips" class="tag-filter-chips" aria-live="polite"></div>
+          </section>
+          <details class="reference-tags-panel">
+            <summary>Reference tags</summary>
+            <ul id="facet-tags" class="reference-tags"></ul>
+          </details>
+        </div>
         <div id="view-library" class="view">
           <div class="view-head">
             <h2 id="result-title">Library</h2>
@@ -85,16 +101,9 @@
           <div id="empty" class="empty hidden">No assets yet. Click Upload to get started.</div>
         </div>
 
-        <div id="view-collections" class="view hidden">
-          <div class="view-head">
-            <h2>Collections</h2>
-            <button id="btn-new-collection" class="btn">New collection</button>
-          </div>
-          <div id="collection-list" class="collection-list"></div>
-        </div>
-
         <div id="view-dashboard" class="view hidden">
           <div class="view-head"><h2>Dashboard</h2></div>
+          <p class="muted dashboard-note">Asset counts and storage follow the active filters. Tags, collections, and dedup savings show catalog-wide totals.</p>
           <div id="stat-cards" class="stat-cards"></div>
           <div class="panel">
             <h3>Integrity</h3>
@@ -104,18 +113,27 @@
           </div>
         </div>
 
-        <div id="view-users" class="view hidden">
-          <div class="view-head"><h2>Users</h2><button id="btn-new-user" class="btn">Add user</button></div>
-          <table class="table"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Active</th><th>Last login</th></tr></thead>
-            <tbody id="user-rows"></tbody></table>
-        </div>
-
-        <div id="view-audit" class="view hidden">
-          <div class="view-head"><h2>Audit log</h2></div>
-          <table class="table"><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Target</th><th>Detail</th><th>IP</th></tr></thead>
-            <tbody id="audit-rows"></tbody></table>
-        </div>
       </main>
+    </div>
+    <div id="admin-drawer" class="admin-drawer hidden" aria-hidden="true">
+      <button class="admin-backdrop" type="button" aria-label="Close administration"></button>
+      <section class="admin-drawer-panel" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+        <div class="admin-drawer-head"><h2 id="admin-title">Administration</h2><button id="admin-close" class="drawer-close" type="button" aria-label="Close">&times;</button></div>
+        <div class="admin-tabs" role="tablist" aria-label="Administration sections">
+          <button class="admin-tab active" type="button" role="tab" aria-selected="true" data-admin-panel="users">Users</button>
+          <button class="admin-tab" type="button" role="tab" aria-selected="false" data-admin-panel="audit">Audit log</button>
+        </div>
+        <section id="admin-users-panel" class="admin-panel">
+          <div class="view-head"><h3>Users</h3><button id="btn-new-user" class="btn">Add user</button></div>
+          <div class="table-wrap"><table class="table"><thead><tr><th>User</th><th>Email</th><th>Role</th><th>Active</th><th>Last login</th></tr></thead>
+            <tbody id="user-rows"></tbody></table></div>
+        </section>
+        <section id="admin-audit-panel" class="admin-panel hidden">
+          <div class="view-head"><h3>Audit log</h3></div>
+          <div class="table-wrap"><table class="table"><thead><tr><th>Time</th><th>User</th><th>Action</th><th>Target</th><th>Detail</th><th>IP</th></tr></thead>
+            <tbody id="audit-rows"></tbody></table></div>
+        </section>
+      </section>
     </div>
   </div>
 

@@ -178,6 +178,8 @@ def list_assets(
     q: str = "",
     media_type: Optional[str] = None,
     tag: Optional[str] = None,
+    include_tags: list[str] = Query(default=[]),
+    exclude_tags: list[str] = Query(default=[]),
     collection_id: Optional[int] = None,
     status: str = "active",
     sort: str = "newest",
@@ -186,8 +188,10 @@ def list_assets(
     offset: int = 0,
     user: dict = Depends(require_user),
 ):
-    return search.search(q=q, media_type=media_type, tag=tag, collection_id=collection_id,
-                         status=status, sort=sort, mode=mode, limit=limit, offset=offset)
+    return search.search(q=q, media_type=media_type, tag=tag,
+                         include_tags=include_tags, exclude_tags=exclude_tags,
+                         collection_id=collection_id, status=status, sort=sort,
+                         mode=mode, limit=limit, offset=offset)
 
 
 def _get_asset_or_404(uuid: str) -> dict:
@@ -532,19 +536,24 @@ def public_share_file(token: str, request: Request):
 # Administration
 # ---------------------------------------------------------------------------
 @app.get("/api/stats")
-def stats(user: dict = Depends(require_user)):
+def stats(
+    q: str = "",
+    media_type: Optional[str] = None,
+    include_tags: list[str] = Query(default=[]),
+    exclude_tags: list[str] = Query(default=[]),
+    collection_id: Optional[int] = None,
+    user: dict = Depends(require_user),
+):
     conn = get_conn()
-    by_type = {r["media_type"]: r["c"] for r in conn.execute(
-        "SELECT media_type, COUNT(*) c FROM assets WHERE status='active' GROUP BY media_type")}
-    total = conn.execute("SELECT COUNT(*) c FROM assets WHERE status='active'").fetchone()["c"]
-    size = conn.execute("SELECT COALESCE(SUM(size),0) s FROM assets WHERE status='active'").fetchone()["s"]
+    filtered = search.filtered_stats(q=q, media_type=media_type, include_tags=include_tags,
+                                     exclude_tags=exclude_tags, collection_id=collection_id)
     tags = conn.execute("SELECT COUNT(*) c FROM tags").fetchone()["c"]
     cols = conn.execute("SELECT COUNT(*) c FROM collections").fetchone()["c"]
     # storage saved through dedup: bytes that would exist without content-addressing
     dup = conn.execute(
         "SELECT COALESCE(SUM(size),0) s FROM (SELECT sha256, size, COUNT(*) n "
         "FROM assets GROUP BY sha256 HAVING n > 1)").fetchone()["s"]
-    return {"total_assets": total, "total_bytes": size, "by_type": by_type,
+    return {**filtered,
             "tags": tags, "collections": cols, "dedup_saved_bytes": dup}
 
 

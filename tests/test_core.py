@@ -62,6 +62,18 @@ def _split_img_bytes():
     return buf.getvalue()
 
 
+def _attach_tags(asset, names):
+    conn = get_conn()
+    for name in names:
+        normalized = name.strip().lower()
+        conn.execute("INSERT OR IGNORE INTO tags (name) VALUES (?)", (normalized,))
+        tag_id = conn.execute("SELECT id FROM tags WHERE name = ?", (normalized,)).fetchone()["id"]
+        conn.execute("INSERT OR IGNORE INTO asset_tags (asset_id, tag_id, source) VALUES (?,?, 'manual')",
+                     (asset["id"], tag_id))
+    conn.commit()
+    ingest.reindex_fts(asset["id"])
+
+
 def setup_module(_):
     init_db()
 
@@ -107,6 +119,29 @@ def test_keyword_search_finds_by_title():
     res = search.search(q="harbor")
     assert res["total"] >= 1
     assert any("harbor" in (i["title"] or "").lower() for i in res["items"])
+
+
+def test_search_requires_all_included_tags_and_excludes_any_matching_tag():
+    target = ingest.ingest_stream(io.BytesIO(_img_bytes(color=(200, 20, 20))),
+                                  "tag_filter_target.jpg", title="Tag Filter Target")
+    missing = ingest.ingest_stream(io.BytesIO(_img_bytes(color=(20, 200, 20))),
+                                   "tag_filter_missing.jpg", title="Tag Filter Missing")
+    excluded = ingest.ingest_stream(io.BytesIO(_img_bytes(color=(20, 20, 200))),
+                                    "tag_filter_excluded.jpg", title="Tag Filter Excluded")
+    _attach_tags(target, ["filter-approved", "filter-campaign"])
+    _attach_tags(missing, ["filter-approved"])
+    _attach_tags(excluded, ["filter-approved", "filter-campaign", "filter-internal"])
+
+    result = search.search(
+        include_tags=[" FILTER-APPROVED ", "filter-campaign", "filter-approved"],
+        exclude_tags=["FILTER-INTERNAL"],
+    )
+    assert result["total"] == 1
+    assert [item["uuid"] for item in result["items"]] == [target["uuid"]]
+
+    overlap = search.search(include_tags=["filter-approved"], exclude_tags=[" FILTER-APPROVED "])
+    assert overlap["total"] == 0
+    assert overlap["items"] == []
 
 
 def test_semantic_search_returns_ranked_results():
