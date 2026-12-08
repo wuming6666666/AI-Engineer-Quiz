@@ -186,7 +186,20 @@ async function loadLibrary() {
   const p = buildFilterParams();
   p.set("sort", state.sort); p.set("mode", state.mode);
   p.set("limit", String(state.pageSize)); p.set("offset", String((state.page - 1) * state.pageSize));
-  const data = await api("/api/assets?" + p.toString());
+  let data;
+  try {
+    data = await api("/api/assets?" + p.toString());
+  } catch (err) {
+    if (requestId !== libraryRequestId || err.message === "unauthorised") return;
+    console.error("Could not load search results:", err);
+    $("#grid").innerHTML = "";
+    $("#result-title").textContent = "Search unavailable";
+    $("#empty").textContent = "Could not load results. Please refresh and try again.";
+    $("#empty").classList.remove("hidden");
+    $("#pagination").classList.add("hidden");
+    toast("Could not load search results. Please try again.", "err");
+    return;
+  }
   if (requestId !== libraryRequestId) return;
   const pageCount = Math.max(1, Math.ceil(data.total / state.pageSize));
   if (state.page > pageCount) { state.page = pageCount; return loadLibrary(); }
