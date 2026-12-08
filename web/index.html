@@ -98,7 +98,12 @@
             </div>
           </div>
           <div id="grid" class="grid"></div>
-          <div id="empty" class="empty hidden">No assets yet. Click Upload to get started.</div>
+          <div id="empty" class="empty hidden"></div>
+          <nav id="pagination" class="pagination hidden" aria-label="Asset pages">
+            <button id="btn-prev-page" class="page-edge" type="button">Previous</button>
+            <div id="page-buttons" class="pagination-pages" aria-label="Choose page"></div>
+            <button id="btn-next-page" class="page-edge" type="button">Next</button>
+          </nav>
         </div>
 
         <div id="view-dashboard" class="view hidden">

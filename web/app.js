@@ -2,7 +2,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const state = { token: localStorage.getItem("keepstack_token"), user: null,
-  q: "", mode: "keyword", media: null, includeTags: [], excludeTags: [], sort: "newest", collection: null, collectionNames: {} };
+  q: "", mode: "keyword", media: null, includeTags: [], excludeTags: [], sort: "newest", collection: null, collectionNames: {}, page: 1, pageSize: 20 };
 
 // ---------- API helper ----------
 async function api(path, opts = {}) {
@@ -109,11 +109,24 @@ function setAdminPanel(name) {
 // ---------- library / search ----------
 let searchTimer;
 function refreshActiveView() {
+  state.page = 1;
   if ($("#view-dashboard").classList.contains("hidden")) loadLibrary();
   else loadDashboard();
 }
 $("#search").addEventListener("input", (e) => { state.q = e.target.value; clearTimeout(searchTimer); searchTimer = setTimeout(refreshActiveView, 250); });
 $("#sort").addEventListener("change", (e) => { state.sort = e.target.value; refreshActiveView(); });
+$("#btn-prev-page").addEventListener("click", () => {
+  if (state.page > 1) { state.page -= 1; loadLibrary(); }
+});
+$("#btn-next-page").addEventListener("click", () => {
+  if (!$("#btn-next-page").disabled) { state.page += 1; loadLibrary(); }
+});
+$("#page-buttons").addEventListener("click", e => {
+  const button = e.target.closest("[data-page]");
+  if (!button) return;
+  state.page = Number(button.dataset.page);
+  loadLibrary();
+});
 function parseTagInput(value) {
   return [...new Set(value.split(/[,;\n]+/).map(tag => tag.trim().toLowerCase()).filter(Boolean))];
 }
@@ -166,12 +179,19 @@ function buildFilterParams() {
   return p;
 }
 
+let libraryRequestId = 0;
 async function loadLibrary() {
+  const requestId = ++libraryRequestId;
   const p = buildFilterParams();
-  p.set("sort", state.sort); p.set("mode", state.mode); p.set("limit", "120");
+  p.set("sort", state.sort); p.set("mode", state.mode);
+  p.set("limit", String(state.pageSize)); p.set("offset", String((state.page - 1) * state.pageSize));
   const data = await api("/api/assets?" + p.toString());
+  if (requestId !== libraryRequestId) return;
+  const pageCount = Math.max(1, Math.ceil(data.total / state.pageSize));
+  if (state.page > pageCount) { state.page = pageCount; return loadLibrary(); }
   renderFacets(data.facets);
   renderGrid(data.items, data.total);
+  renderPagination(data.total, pageCount);
   renderTagFilterChips();
   const filt = [
     state.media && `Type: ${state.media}`,
@@ -187,6 +207,10 @@ async function loadLibrary() {
 function renderGrid(items, total) {
   $("#result-title").textContent = state.q ? `Results (${total})` : `Library (${total})`;
   $("#empty").classList.toggle("hidden", items.length > 0);
+  const hasFilters = Boolean(state.q || state.media || state.includeTags.length || state.excludeTags.length || state.collection);
+  $("#empty").textContent = hasFilters
+    ? "No matching assets. Try changing or clearing your filters."
+    : "No assets yet. Click Upload to get started.";
   $("#grid").innerHTML = items.map(a => `
     <div class="card" data-uuid="${a.uuid}">
       <img class="thumb" loading="lazy" src="/api/assets/${a.uuid}/thumb" alt="${esc(a.alt_text || a.title)}">
@@ -196,6 +220,22 @@ function renderGrid(items, total) {
       </div>
     </div>`).join("");
   $$("#grid .card").forEach(c => c.addEventListener("click", () => openAsset(c.dataset.uuid)));
+}
+
+function renderPagination(total, pageCount) {
+  const pagination = $("#pagination");
+  pagination.classList.toggle("hidden", total <= state.pageSize);
+  $("#btn-prev-page").disabled = state.page <= 1;
+  $("#btn-next-page").disabled = state.page >= pageCount;
+  let pages;
+  if (pageCount <= 8) pages = Array.from({ length: pageCount }, (_, i) => i + 1);
+  else if (state.page <= 4) pages = [...Array.from({ length: 7 }, (_, i) => i + 1), "…", pageCount];
+  else if (state.page >= pageCount - 3) pages = [1, "…", ...Array.from({ length: 7 }, (_, i) => pageCount - 6 + i)];
+  else pages = [1, "…", state.page - 1, state.page, state.page + 1, "…", pageCount];
+  $("#page-buttons").innerHTML = pages.map(page => page === "…"
+    ? '<span class="page-ellipsis" aria-hidden="true">…</span>'
+    : `<button class="page-number${page === state.page ? " active" : ""}" type="button" data-page="${page}" aria-label="Page ${page}"${page === state.page ? ' aria-current="page"' : ""}>${page}</button>`
+  ).join("");
 }
 
 function renderFacets(facets) {

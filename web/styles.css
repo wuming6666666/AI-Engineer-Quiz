@@ -191,6 +191,21 @@ button, input, select { font-family: inherit; font-size: inherit; }
 .card .meta .sub { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
 .badge { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
 .empty { padding: var(--s5); text-align: center; color: var(--muted); }
+.pagination {
+  position: fixed; z-index: 15; left: 260px; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin: 0; padding: 12px var(--s4); overflow-x: auto;
+  background: rgba(244, 246, 250, .96); border-top: 1px solid var(--base-3);
+  box-shadow: 0 -6px 18px rgba(29, 36, 51, .06); backdrop-filter: blur(8px);
+}
+.pagination-pages { display: flex; align-items: center; gap: 8px; }
+.pagination button { height: 36px; min-width: 36px; padding: 0 10px; border: 1px solid var(--base-3); border-radius: 9px; background: var(--base-1); color: var(--text); cursor: pointer; }
+.pagination button:hover:not(:disabled):not(.active) { background: var(--base-2); }
+.pagination button:disabled { cursor: not-allowed; color: var(--muted); opacity: .65; }
+.pagination .page-edge { min-width: 100px; }
+.pagination .page-number.active { border-color: var(--accent); background: var(--accent); color: #fff; }
+.page-ellipsis { min-width: 24px; text-align: center; color: var(--muted); }
+.content { padding-bottom: calc(var(--s4) + 64px); }
 
 /* ---------- drawer (asset detail) ---------- */
 .drawer { position: fixed; inset: 0; z-index: 40; }
@@ -275,4 +290,5 @@ button, input, select { font-family: inherit; font-size: inherit; }
   .tag-filter-fields { grid-template-columns: 1fr; }
   .search-tools { grid-template-columns: 1fr; }
   .admin-drawer-panel { width: min(100%, 680px); min-width: 0; }
+  .pagination { left: 0; justify-content: flex-start; padding-inline: var(--s2); }
 }
