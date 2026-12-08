@@ -47,6 +47,7 @@ def search(
     include_tags: Optional[list[str]] = None,
     exclude_tags: Optional[list[str]] = None,
     collection_id: Optional[int] = None,
+    unassigned: bool = False,
     status: str = "active",
     sort: str = "newest",
     mode: str = "keyword",
@@ -60,11 +61,12 @@ def search(
     excluded = _normalise_tags(exclude_tags)
 
     # Semantic mode ranks the candidate pool by embedding similarity.
-    if mode == "semantic" and q.strip() and not included and not excluded and not collection_id:
+    if mode == "semantic" and q.strip() and not included and not excluded and not collection_id and not unassigned:
         return _semantic_search(q, media_type, status, limit, offset)
 
     where = ["a.status = ?"]
     params: list = [status]
+    join_params: list = []
     join = ""
 
     if q.strip():
@@ -93,19 +95,22 @@ def search(
         params.extend(excluded)
     if collection_id:
         join += " JOIN collection_assets ca ON ca.asset_id = a.id AND ca.collection_id = ?"
-        params.append(collection_id)
+        join_params.append(collection_id)
+    if unassigned:
+        where.append("NOT EXISTS (SELECT 1 FROM collection_assets ca WHERE ca.asset_id = a.id)")
 
     where_sql = " AND ".join(where)
     order = SORTS.get(sort, SORTS["newest"])
 
     total = conn.execute(
-        f"SELECT COUNT(*) AS c FROM assets a{join} WHERE {where_sql}", params
+        f"SELECT COUNT(*) AS c FROM assets a{join} WHERE {where_sql}",
+        [*join_params, *params],
     ).fetchone()["c"]
 
     rows = conn.execute(
         f"""SELECT a.* FROM assets a{join} WHERE {where_sql}
             ORDER BY {order} LIMIT ? OFFSET ?""",
-        [*params, limit, offset],
+        [*join_params, *params, limit, offset],
     ).fetchall()
 
     return {
@@ -123,6 +128,7 @@ def filtered_stats(
     include_tags: Optional[list[str]] = None,
     exclude_tags: Optional[list[str]] = None,
     collection_id: Optional[int] = None,
+    unassigned: bool = False,
 ) -> dict:
     """Aggregate active assets using the same filters as the library view."""
     conn = get_conn()
@@ -130,6 +136,7 @@ def filtered_stats(
     excluded = _normalise_tags(exclude_tags)
     where = ["a.status = ?"]
     params: list = ["active"]
+    join_params: list = []
     join = ""
 
     if q.strip():
@@ -158,13 +165,15 @@ def filtered_stats(
         params.extend(excluded)
     if collection_id:
         join += " JOIN collection_assets ca ON ca.asset_id = a.id AND ca.collection_id = ?"
-        params.append(collection_id)
+        join_params.append(collection_id)
+    if unassigned:
+        where.append("NOT EXISTS (SELECT 1 FROM collection_assets ca WHERE ca.asset_id = a.id)")
 
     where_sql = " AND ".join(where)
     rows = conn.execute(
         f"SELECT a.media_type, COUNT(*) AS c, COALESCE(SUM(a.size), 0) AS bytes "
         f"FROM assets a{join} WHERE {where_sql} GROUP BY a.media_type",
-        params,
+        [*join_params, *params],
     ).fetchall()
     by_type = {r["media_type"]: r["c"] for r in rows}
     return {

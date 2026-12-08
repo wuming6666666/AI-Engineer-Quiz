@@ -181,6 +181,7 @@ def list_assets(
     include_tags: list[str] = Query(default=[]),
     exclude_tags: list[str] = Query(default=[]),
     collection_id: Optional[int] = None,
+    unassigned: bool = False,
     status: str = "active",
     sort: str = "newest",
     mode: str = "keyword",
@@ -190,7 +191,8 @@ def list_assets(
 ):
     return search.search(q=q, media_type=media_type, tag=tag,
                          include_tags=include_tags, exclude_tags=exclude_tags,
-                         collection_id=collection_id, status=status, sort=sort,
+                         collection_id=collection_id, unassigned=unassigned,
+                         status=status, sort=sort,
                          mode=mode, limit=limit, offset=offset)
 
 
@@ -378,9 +380,15 @@ def list_tags(user: dict = Depends(require_user)):
 @app.get("/api/collections")
 def list_collections(user: dict = Depends(require_user)):
     rows = get_conn().execute(
-        "SELECT c.*, (SELECT COUNT(*) FROM collection_assets ca WHERE ca.collection_id = c.id) AS asset_count "
+        "SELECT c.*, (SELECT COUNT(*) FROM collection_assets ca "
+        "JOIN assets a ON a.id = ca.asset_id AND a.status = 'active' "
+        "WHERE ca.collection_id = c.id) AS asset_count "
         "FROM collections c ORDER BY c.name").fetchall()
-    return {"collections": [dict(r) for r in rows]}
+    unassigned_count = get_conn().execute(
+        "SELECT COUNT(*) c FROM assets a WHERE a.status = 'active' "
+        "AND NOT EXISTS (SELECT 1 FROM collection_assets ca WHERE ca.asset_id = a.id)"
+    ).fetchone()["c"]
+    return {"collections": [dict(r) for r in rows], "unassigned_count": unassigned_count}
 
 
 @app.post("/api/collections")
@@ -542,11 +550,13 @@ def stats(
     include_tags: list[str] = Query(default=[]),
     exclude_tags: list[str] = Query(default=[]),
     collection_id: Optional[int] = None,
+    unassigned: bool = False,
     user: dict = Depends(require_user),
 ):
     conn = get_conn()
     filtered = search.filtered_stats(q=q, media_type=media_type, include_tags=include_tags,
-                                     exclude_tags=exclude_tags, collection_id=collection_id)
+                                     exclude_tags=exclude_tags, collection_id=collection_id,
+                                     unassigned=unassigned)
     tags = conn.execute("SELECT COUNT(*) c FROM tags").fetchone()["c"]
     cols = conn.execute("SELECT COUNT(*) c FROM collections").fetchone()["c"]
     # storage saved through dedup: bytes that would exist without content-addressing

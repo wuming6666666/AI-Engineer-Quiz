@@ -161,7 +161,8 @@ function buildFilterParams() {
   if (state.media) p.set("media_type", state.media);
   state.includeTags.forEach(tag => p.append("include_tags", tag));
   state.excludeTags.forEach(tag => p.append("exclude_tags", tag));
-  if (state.collection) p.set("collection_id", state.collection);
+  if (state.collection === "unassigned") p.set("unassigned", "true");
+  else if (state.collection) p.set("collection_id", state.collection);
   return p;
 }
 
@@ -333,12 +334,22 @@ async function uploadFiles(files) {
 // ---------- collection filters ----------
 async function loadCollectionFacets() {
   const data = await api("/api/collections");
-  state.collectionNames = Object.fromEntries(data.collections.map(c => [String(c.id), c.name]));
+  const supportsUnassigned = Number.isInteger(data.unassigned_count);
+  state.supportsUnassigned = supportsUnassigned;
+  state.collectionNames = {
+    unassigned: "Other (unassigned)",
+    ...Object.fromEntries(data.collections.map(c => [String(c.id), c.name])),
+  };
   $("#facet-collections").innerHTML = [
     `<li data-id=""><span>All collections</span></li>`,
     ...data.collections.map(c => `<li data-id="${c.id}"><span>${esc(c.name)}</span><span class="count">${c.asset_count}</span></li>`),
+    `<li data-id="unassigned" class="${supportsUnassigned ? "" : "disabled"}" ${supportsUnassigned ? "" : 'aria-disabled="true" title="Restart the backend to enable this filter."'}><span>Other (unassigned)</span><span class="count">${supportsUnassigned ? data.unassigned_count : "—"}</span></li>`,
   ].join("");
   $$("#facet-collections li").forEach(item => item.addEventListener("click", () => {
+    if (item.dataset.id === "unassigned" && !state.supportsUnassigned) {
+      toast("Restart the backend to enable Other (unassigned).", "err");
+      return;
+    }
     state.collection = item.dataset.id || null;
     renderCollectionSelection();
     refreshActiveView();
