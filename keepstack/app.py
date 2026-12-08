@@ -396,6 +396,7 @@ def remove_tag(uuid: str, name: str, user: dict = Depends(require_role("contribu
             "DELETE FROM asset_tags WHERE asset_id = ? AND tag_id = "
             "(SELECT id FROM tags WHERE name = ?)", (a["id"], name.lower()))
     ingest.reindex_fts(a["id"])
+    ingest.reindex_embedding(a["id"])
     return {"ok": True}
 
 
